@@ -125,6 +125,15 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	privacy.LoadFromStore(ctx, modStore)
 	streaming.SetClient(bot.CallClient())
 	streaming.SetCallUnmuter(bot.UnmuteCall)
+	streaming.SetAICallConfig(streaming.AICallConfig{
+		BaseURL:          cfg.ShuttumaniAPIBaseURL,
+		WSURL:            cfg.ShuttumaniWSURL,
+		APIKey:           cfg.ShuttumaniAPIKey,
+		Voice:            cfg.ShuttumaniVoice,
+		OutputFormat:     cfg.ShuttumaniOutputFmt,
+		OutputSampleRate: cfg.ShuttumaniOutputRate,
+		OpusBitrate:      cfg.ShuttumaniOpusBitrate,
+	})
 
 	app := &App{
 		cfg:      cfg,

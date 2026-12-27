@@ -63,7 +63,13 @@ func TestLoadBotModeAndSudoNumbers(t *testing.T) {
 
 func TestLoadShuttumaniBaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "file:./data/test.db")
+	t.Setenv("SHUTTUMANI_BASE_URL", "")
+	t.Setenv("SHUTTUMANI_WS_URL", "")
 	t.Setenv("SHUTTUMANI_API_BASE_URL", "https://voice.example.test/root/")
+	t.Setenv("SHUTTUMANI_VOICE", "")
+	t.Setenv("SHUTTUMANI_OUTPUT_FORMAT", "")
+	t.Setenv("SHUTTUMANI_OUTPUT_SAMPLE_RATE", "")
+	t.Setenv("SHUTTUMANI_OPUS_BITRATE", "")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -71,10 +77,43 @@ func TestLoadShuttumaniBaseURL(t *testing.T) {
 	if cfg.ShuttumaniAPIBaseURL != "https://voice.example.test/root" {
 		t.Fatalf("unexpected Shuttumani base URL %q", cfg.ShuttumaniAPIBaseURL)
 	}
+	if cfg.ShuttumaniWSURL != "wss://voice.example.test/root/v1/realtime" {
+		t.Fatalf("unexpected Shuttumani WS URL %q", cfg.ShuttumaniWSURL)
+	}
+	if cfg.ShuttumaniVoice != "ml-IN-SobhanaNeural" || cfg.ShuttumaniOutputFmt != "pcm" ||
+		cfg.ShuttumaniOutputRate != 24000 || cfg.ShuttumaniOpusBitrate != 30000 {
+		t.Fatalf("unexpected Shuttumani realtime defaults: %+v", cfg)
+	}
 
 	t.Setenv("SHUTTUMANI_API_BASE_URL", "file:///tmp/api")
 	if _, err := Load(); err == nil {
 		t.Fatal("expected invalid Shuttumani base URL error")
+	}
+}
+
+func TestLoadShuttumaniRealtimeSettings(t *testing.T) {
+	t.Setenv("DATABASE_URL", "file:./data/test.db")
+	t.Setenv("SHUTTUMANI_BASE_URL", "http://127.0.0.1:8080")
+	t.Setenv("SHUTTUMANI_WS_URL", "ws://127.0.0.1:8080/v1/realtime")
+	t.Setenv("SHUTTUMANI_API_KEY", "test-key")
+	t.Setenv("SHUTTUMANI_OUTPUT_FORMAT", "opus")
+	t.Setenv("SHUTTUMANI_OUTPUT_SAMPLE_RATE", "48000")
+	t.Setenv("SHUTTUMANI_OPUS_BITRATE", "32000")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.ShuttumaniWSURL != "ws://127.0.0.1:8080/v1/realtime" ||
+		cfg.ShuttumaniAPIKey != "test-key" || cfg.ShuttumaniOutputFmt != "opus" ||
+		cfg.ShuttumaniOutputRate != 48000 || cfg.ShuttumaniOpusBitrate != 32000 {
+		t.Fatalf("unexpected Shuttumani realtime settings: %+v", cfg)
+	}
+
+	t.Setenv("SHUTTUMANI_OUTPUT_FORMAT", "mp3")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected unsupported Shuttumani output format to fail")
 	}
 }
 

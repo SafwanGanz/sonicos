@@ -33,7 +33,7 @@ func NewClient(baseURL string) (*Client, error) {
 	}
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, errors.New("SHUTTUMANI_API_BASE_URL must be an absolute HTTP(S) URL")
+		return nil, errors.New("SHUTTUMANI_BASE_URL must be an absolute HTTP(S) URL")
 	}
 	return &Client{baseURL: baseURL, http: &http.Client{Timeout: 5 * time.Second}}, nil
 }

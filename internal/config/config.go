@@ -16,33 +16,39 @@ import (
 )
 
 type Config struct {
-	ShuttumaniAPIBaseURL string
-	DatabaseDriver       string
-	DatabaseURL          string
-	Prefix               string
-	Workers              int
-	QueueSize            int
-	CommandTimeout       time.Duration
-	LogLevel             string
-	DashboardPassword    string
-	Port                 string
-	PortExplicit         bool
-	CORSAllowedOrigins   []string
-	CloudPlatform        string
-	HasPersistentVolume  bool
-	CloudEphemeral       bool
-	AutoApproveRequests  bool
-	BlockedNumbers       []string
-	OwnerJIDs            []string
-	SudoNumbers          []string
-	BotMode              string
-	GeminiAPIKey         string
-	GroqAPIKey           string
-	ElevenLabsAPIKey     string
-	TTSProvider          string
-	TTSVoice             string
-	AIProvider           string
-	AIModel              string
+	ShuttumaniAPIBaseURL  string
+	ShuttumaniWSURL       string
+	ShuttumaniAPIKey      string
+	ShuttumaniVoice       string
+	ShuttumaniOutputFmt   string
+	ShuttumaniOutputRate  int
+	ShuttumaniOpusBitrate int
+	DatabaseDriver        string
+	DatabaseURL           string
+	Prefix                string
+	Workers               int
+	QueueSize             int
+	CommandTimeout        time.Duration
+	LogLevel              string
+	DashboardPassword     string
+	Port                  string
+	PortExplicit          bool
+	CORSAllowedOrigins    []string
+	CloudPlatform         string
+	HasPersistentVolume   bool
+	CloudEphemeral        bool
+	AutoApproveRequests   bool
+	BlockedNumbers        []string
+	OwnerJIDs             []string
+	SudoNumbers           []string
+	BotMode               string
+	GeminiAPIKey          string
+	GroqAPIKey            string
+	ElevenLabsAPIKey      string
+	TTSProvider           string
+	TTSVoice              string
+	AIProvider            string
+	AIModel               string
 }
 
 func Load() (Config, error) {
@@ -90,7 +96,11 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		ShuttumaniAPIBaseURL: strings.TrimRight(env("SHUTTUMANI_API_BASE_URL", shuttumani.DefaultBaseURL), "/"),
+		ShuttumaniAPIBaseURL: strings.TrimRight(env("SHUTTUMANI_BASE_URL", env("SHUTTUMANI_API_BASE_URL", shuttumani.DefaultBaseURL)), "/"),
+		ShuttumaniWSURL:      strings.TrimSpace(os.Getenv("SHUTTUMANI_WS_URL")),
+		ShuttumaniAPIKey:     strings.TrimSpace(os.Getenv("SHUTTUMANI_API_KEY")),
+		ShuttumaniVoice:      env("SHUTTUMANI_VOICE", "ml-IN-SobhanaNeural"),
+		ShuttumaniOutputFmt:  strings.ToLower(env("SHUTTUMANI_OUTPUT_FORMAT", "pcm")),
 		DatabaseDriver:       dbDriver,
 		DatabaseURL:          dbURL,
 		Prefix:               prefix,
@@ -115,7 +125,21 @@ func Load() (Config, error) {
 		AIProvider:           strings.ToLower(env("AI_PROVIDER", "auto")),
 		AIModel:              strings.TrimSpace(os.Getenv("AI_MODEL")),
 	}
+	cfg.ShuttumaniOutputRate, err = envInt("SHUTTUMANI_OUTPUT_SAMPLE_RATE", 24000)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.ShuttumaniOpusBitrate, err = envInt("SHUTTUMANI_OPUS_BITRATE", 30000)
+	if err != nil {
+		return Config{}, err
+	}
 	if _, err := shuttumani.NewClient(cfg.ShuttumaniAPIBaseURL); err != nil {
+		return Config{}, err
+	}
+	if cfg.ShuttumaniWSURL == "" {
+		cfg.ShuttumaniWSURL = shuttumaniRealtimeURL(cfg.ShuttumaniAPIBaseURL)
+	}
+	if err := validateShuttumaniRealtimeConfig(&cfg); err != nil {
 		return Config{}, err
 	}
 
@@ -144,6 +168,44 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL cannot be empty")
 	}
 	return cfg, nil
+}
+
+func shuttumaniRealtimeURL(baseURL string) string {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	switch u.Scheme {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/v1/realtime"
+	u.RawPath = ""
+	return u.String()
+}
+
+func validateShuttumaniRealtimeConfig(cfg *Config) error {
+	wsURL, err := url.Parse(cfg.ShuttumaniWSURL)
+	if err != nil || wsURL.Host == "" || (wsURL.Scheme != "ws" && wsURL.Scheme != "wss") {
+		return fmt.Errorf("SHUTTUMANI_WS_URL must be an absolute WS(S) URL")
+	}
+	if cfg.ShuttumaniVoice == "" {
+		return fmt.Errorf("SHUTTUMANI_VOICE cannot be empty")
+	}
+	if cfg.ShuttumaniOutputFmt != "pcm" && cfg.ShuttumaniOutputFmt != "opus" {
+		return fmt.Errorf("SHUTTUMANI_OUTPUT_FORMAT must be pcm or opus")
+	}
+	switch cfg.ShuttumaniOutputRate {
+	case 8000, 16000, 24000, 48000:
+	default:
+		return fmt.Errorf("SHUTTUMANI_OUTPUT_SAMPLE_RATE must be 8000, 16000, 24000, or 48000")
+	}
+	if cfg.ShuttumaniOpusBitrate < 6000 || cfg.ShuttumaniOpusBitrate > 510000 {
+		return fmt.Errorf("SHUTTUMANI_OPUS_BITRATE must be between 6000 and 510000")
+	}
+	return nil
 }
 
 // Cloud reports the detected hosting platform, whether a persistent volume is

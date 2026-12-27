@@ -19,15 +19,19 @@ import (
 const maxGroupCallTargets = 31
 
 var (
-	mu          sync.Mutex
-	client      *meowcaller.Client
-	callUnmuter func(context.Context, string, types.JID) error
-	active      *meowcaller.Call
-	activeGroup string
-	controller  string
-	starting    bool
-	player      *meowcaller.Player
-	aiCall      *lfm3AICall
+	mu            sync.Mutex
+	client        *meowcaller.Client
+	callUnmuter   func(context.Context, string, types.JID) error
+	active        *meowcaller.Call
+	activeGroup   string
+	controller    string
+	starting      bool
+	aiStarting    bool
+	aiStartGroup  string
+	aiStartCancel context.CancelFunc
+	player        *meowcaller.Player
+	aiCall        *shuttumaniAICall
+	aiConfig      AICallConfig
 )
 
 const busyMessage = "Sonicos is busy right now. Try again later when the bot is free."
@@ -49,6 +53,14 @@ func SetClient(c *meowcaller.Client) {
 func SetCallUnmuter(unmuter func(context.Context, string, types.JID) error) {
 	mu.Lock()
 	callUnmuter = unmuter
+	mu.Unlock()
+}
+
+// SetAICallConfig installs the credentials and negotiated media settings for
+// Shuttumani realtime sessions.
+func SetAICallConfig(cfg AICallConfig) {
+	mu.Lock()
+	aiConfig = cfg
 	mu.Unlock()
 }
 
@@ -103,52 +115,81 @@ func TakeControl(sender string) bool {
 	return true
 }
 
-// StartAICall attaches Sonicos Voice to the already active group call.
-func StartAICall(ctx context.Context, groupJID types.JID) error {
+// StartAICall joins an existing group call or starts one for the requested group.
+func StartAICall(ctx context.Context, groupJID types.JID, speakerID string, notify func(string)) error {
 	mu.Lock()
 	call := active
 	unmute := callUnmuter
-	if call == nil || call.State() == meowcaller.CallPhaseEnded || !activeCallMatchesGroup(activeGroup, groupJID.String()) {
-		mu.Unlock()
-		return fmt.Errorf("the bot must already be in an active call for this group")
-	}
-	if aiCall != nil {
+	if aiCall != nil || aiStarting {
 		mu.Unlock()
 		return fmt.Errorf("AI voice mode is already active")
 	}
+	if starting {
+		mu.Unlock()
+		return fmt.Errorf("another call is being started")
+	}
+	if call != nil && call.State() != meowcaller.CallPhaseEnded && !activeCallMatchesGroup(activeGroup, groupJID.String()) {
+		mu.Unlock()
+		return fmt.Errorf("another group's call is already active")
+	}
+	if call != nil && call.State() == meowcaller.CallPhaseEnded {
+		call = nil
+		active = nil
+		activeGroup = ""
+		controller = ""
+		player = nil
+	}
+	if call == nil {
+		starting = true
+	}
+	aiStarting = true
+	aiStartGroup = groupJID.String()
+	startCtx, cancelStart := context.WithCancel(ctx)
+	aiStartCancel = cancelStart
+	cfg := aiConfig
 	mu.Unlock()
 
-	session, err := connectLFM3VoiceSession(ctx, groupJID.String())
+	defer func() {
+		cancelStart()
+		mu.Lock()
+		aiStarting = false
+		aiStartGroup = ""
+		if aiStartCancel != nil {
+			aiStartCancel = nil
+		}
+		starting = false
+		mu.Unlock()
+	}()
+	session, err := connectShuttumaniVoiceSession(startCtx, cfg, speakerID, notify)
 	if err != nil {
 		return err
 	}
-	if unmute == nil {
-		session.Close()
-		return fmt.Errorf("call unmute signaling is not configured")
-	}
-	if err := unmute(ctx, call.ID(), call.Peer()); err != nil {
-		session.Close()
-		return fmt.Errorf("unmute group call for Sonicos Voice: %w", err)
-	}
-	mu.Lock()
-	if active != call || aiCall != nil {
+	createdCall := false
+	if call == nil {
+		c := Client()
+		if c == nil {
+			session.Close()
+			return fmt.Errorf("call engine not ready")
+		}
+		call, err = c.GroupCallByID(startCtx, groupJID.String())
+		if err != nil {
+			session.Close()
+			return fmt.Errorf("start group voice call: %w", err)
+		}
+		createdCall = true
+		mu.Lock()
+		if active != nil && active != call {
+			mu.Unlock()
+			_ = call.Hangup()
+			session.Close()
+			return fmt.Errorf("another call became active while starting voice chat")
+		}
+		active = call
+		activeGroup = groupJID.String()
+		controller = speakerID
+		starting = false
 		mu.Unlock()
-		session.Close()
-		return fmt.Errorf("call changed while starting AI voice mode")
 	}
-	oldPlayer := player
-	aiCall = session
-	player = session.player
-	mu.Unlock()
-	if oldPlayer != nil {
-		oldPlayer.Stop()
-	}
-
-	call.Receive(meowcaller.SinkFunc(func(frame []float32) {
-		session.PushInput(frame)
-	}))
-	call.Subscribe(session.player)
-	slog.Info("Sonicos Voice attached to group call", "call_id", call.ID())
 	call.OnEnd(func(reason string) {
 		StopAICall()
 		mu.Lock()
@@ -161,6 +202,72 @@ func StartAICall(ctx context.Context, groupJID types.JID) error {
 		mu.Unlock()
 		slog.Info("AI voice call ended", "reason", reason)
 	})
+	cleanupCreatedCall := func() {
+		if !createdCall {
+			return
+		}
+		_ = call.Hangup()
+		mu.Lock()
+		if active == call {
+			active = nil
+			activeGroup = ""
+			controller = ""
+			player = nil
+		}
+		mu.Unlock()
+	}
+	if unmute == nil {
+		session.Close()
+		cleanupCreatedCall()
+		return fmt.Errorf("call unmute signaling is not configured")
+	}
+	if err := unmute(startCtx, call.ID(), call.Peer()); err != nil {
+		session.Close()
+		cleanupCreatedCall()
+		return fmt.Errorf("unmute group call for Sonicos Voice: %w", err)
+	}
+	if err := startCtx.Err(); err != nil {
+		session.Close()
+		cleanupCreatedCall()
+		return err
+	}
+	mu.Lock()
+	if active != call || aiCall != nil {
+		mu.Unlock()
+		session.Close()
+		cleanupCreatedCall()
+		return fmt.Errorf("call changed while starting AI voice mode")
+	}
+	if activeGroup == "" {
+		activeGroup = groupJID.String()
+	}
+	if call.State() == meowcaller.CallPhaseEnded {
+		if active == call {
+			active = nil
+			activeGroup = ""
+			controller = ""
+			player = nil
+		}
+		mu.Unlock()
+		session.Close()
+		cleanupCreatedCall()
+		return fmt.Errorf("group call ended while starting AI voice mode")
+	}
+	oldPlayer := player
+	aiCall = session
+	player = session.player
+	call.Receive(meowcaller.SinkFunc(session.PushInput))
+	call.Subscribe(session.player)
+	aiStarting = false
+	mu.Unlock()
+	if oldPlayer != nil {
+		oldPlayer.Stop()
+	}
+	if session.closed.Load() {
+		return fmt.Errorf("group call ended while starting AI voice mode")
+	}
+	session.start()
+	slog.Info("Sonicos Voice attached to group call", "call_id", call.ID())
 	return nil
 }
 
@@ -168,13 +275,17 @@ func StartAICall(ctx context.Context, groupJID types.JID) error {
 func StopAICall() {
 	mu.Lock()
 	session := aiCall
+	cancelStart := aiStartCancel
 	aiCall = nil
 	call := active
 	if session != nil && player == session.player {
 		player = nil
 	}
 	mu.Unlock()
-	if call != nil {
+	if cancelStart != nil {
+		cancelStart()
+	}
+	if session != nil && call != nil {
 		call.Receive(nil)
 	}
 	if session != nil {
@@ -186,7 +297,15 @@ func StopAICall() {
 func AICallActive() bool {
 	mu.Lock()
 	defer mu.Unlock()
-	return aiCall != nil
+	return aiCall != nil || aiStarting
+}
+
+// AICallStartingForGroup reports whether an AI call is currently being set up
+// for groupJID, so a stop command can cancel an in-progress connection attempt.
+func AICallStartingForGroup(groupJID types.JID) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return aiStarting && activeCallMatchesGroup(aiStartGroup, groupJID.String())
 }
 
 // CanControl reports whether sender matches the person who invited or started
@@ -527,6 +646,7 @@ func StreamNumber(ctx context.Context, number, wavPath, controllerJID string) er
 
 // End hangs up the call the bot is currently in and leaves the voice chat.
 func End(ctx context.Context) error {
+	StopAICall()
 	mu.Lock()
 	call := active
 	active = nil

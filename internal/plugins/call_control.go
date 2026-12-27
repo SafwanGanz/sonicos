@@ -26,7 +26,7 @@ func init() {
 	})
 	command.Register(command.Command{
 		Name: "aicall", Category: "Group (Admins)",
-		Description: "Admin only: start or stop Sonicos Voice in the active group call: !aicall | !aicall stop",
+		Description: "Admin only: start a Malayalam AI group call or stop Sonicos Voice: !aicall | !aicall stop",
 		Handler:     aiCallCommand,
 	})
 }
@@ -43,20 +43,30 @@ func aiCallCommand(ctx context.Context, msg command.Message, args []string, repl
 		if len(args) != 1 || (!strings.EqualFold(strings.TrimSpace(args[0]), "stop") && !strings.EqualFold(strings.TrimSpace(args[0]), "end")) {
 			return reply(ctx, command.Reply{Text: "Usage: !aicall or !aicall stop (also !aicall end)"})
 		}
-		if !streaming.ActiveForGroup(groupJID) || !streaming.AICallActive() {
-			return reply(ctx, command.Reply{Text: "Sonicos Voice is not active in this call."})
+		return stopAICall(ctx, groupJID, reply)
+	}
+	notify := func(text string) {
+		if err := reply(context.Background(), command.Reply{Text: text}); err != nil {
+			slog.Warn("notify group about voice call failure", "error", err)
 		}
-		streaming.StopAICall()
-		return reply(ctx, command.Reply{Text: "Stopped Sonicos Voice. The group call is still active."})
 	}
-	if !streaming.ActiveForGroup(groupJID) {
-		return reply(ctx, command.Reply{Text: "Start or join the group call first, then run !aicall."})
-	}
-	if err := streaming.StartAICall(ctx, groupJID); err != nil {
+	if err := streaming.StartAICall(ctx, groupJID, msg.Sender, notify); err != nil {
 		slog.Warn("Sonicos Voice failed to start", "error", err)
-		return reply(ctx, command.Reply{Text: "Sonicos Voice is unavailable because Shuttumani's realtime endpoint is not published yet."})
+		return reply(ctx, command.Reply{Text: "Malayalam voice chat is unavailable right now. Check the Shuttumani service and try again."})
 	}
-	return reply(ctx, command.Reply{Text: "Sonicos Voice is active in this call. Use !aicall stop to turn it off."})
+	return reply(ctx, command.Reply{Text: "Sonicos Voice joined the group call. Use !aicall stop to turn it off."})
+}
+
+func stopAICall(ctx context.Context, groupJID types.JID, reply command.ReplyFunc) error {
+	starting := streaming.AICallStartingForGroup(groupJID)
+	if !streaming.AICallActive() || (!streaming.ActiveForGroup(groupJID) && !starting) {
+		return reply(ctx, command.Reply{Text: "Sonicos Voice is not active in this call."})
+	}
+	streaming.StopAICall()
+	if starting {
+		return reply(ctx, command.Reply{Text: "Cancelled Sonicos Voice startup."})
+	}
+	return reply(ctx, command.Reply{Text: "Stopped Sonicos Voice. The group call is still active."})
 }
 
 func streamFromDM(ctx context.Context, msg command.Message, args []string, reply command.ReplyFunc) error {
