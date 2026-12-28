@@ -69,20 +69,12 @@ go build -o bin/sonicos ./cmd/sonicos
 
 ### Shuttumani voice API
 
-Sonicos uses Shuttumani for its AI API base URL. Set
-`SHUTTUMANI_API_BASE_URL` in `.env`; it defaults to
-`https://ai.safwanganz.tech`. `!doctor` checks the documented `GET /health`
-endpoint.
+Sonicos uses Shuttumani for `!aicall` realtime Malayalam voice calls and AI health checks. Configure `SHUTTUMANI_BASE_URL`, `SHUTTUMANI_WS_URL`, `SHUTTUMANI_API_KEY`, `SHUTTUMANI_VOICE`, `SHUTTUMANI_OUTPUT_FORMAT`, `SHUTTUMANI_OUTPUT_SAMPLE_RATE`, and `SHUTTUMANI_OPUS_BITRATE` in `.env`. `!doctor` checks the documented `GET /health` endpoint.
 
-Shuttumani currently publishes only its health endpoint. Chat, transcription,
-speech generation, model listing, system status, and realtime voice remain
-unavailable until those operations and their schemas are published. Sonicos
-does not send those requests to its former AI providers as a fallback.
-
-Run the protocol, audio-buffer, call-bridge, and WAV tests with:
+Run the Shuttumani protocol and call-bridge tests with:
 
 ```sh
-go test ./internal/streaming/lfm3 ./internal/streaming ./cmd/lfm3check
+go test ./internal/functions/shuttumani ./internal/streaming
 ```
 
 ---

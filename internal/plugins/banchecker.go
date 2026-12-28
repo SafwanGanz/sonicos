@@ -33,6 +33,10 @@ type banCheckResult struct {
 	BanTime    json.RawMessage `json:"ban_time"`
 	BanReason  json.RawMessage `json:"ban_reason"`
 	AppealTime json.RawMessage `json:"appeal_time"`
+	Email      json.RawMessage `json:"email"`
+	Passkey    json.RawMessage `json:"passkey"`
+	Device     json.RawMessage `json:"device"`
+	OS         json.RawMessage `json:"os"`
 	CheckedAt  json.RawMessage `json:"checked_at"`
 	Credit     string          `json:"credit"`
 }
@@ -196,13 +200,17 @@ func formatBanCheckResult(result banCheckResult, requestedNumber string) (string
 		reason = "—"
 	}
 	text := fmt.Sprintf(
-		"🔎 *WhatsApp Ban Check*\n> *Number:* `%s`\n> *Status:* %s\n> *Reason:* %s\n> *Ban time:* %s\n> *Ban reason:* %s\n> *Appeal time:* %s",
+		"🔎 *WhatsApp Ban Check*\n> *Number:* `%s`\n> *Status:* %s\n> *Reason:* %s\n> *Ban time:* %s\n> *Ban reason:* %s\n> *Appeal time:* %s\n> *Email:* %s\n> *Passkey:* %s\n> *Device:* %s\n> *OS:* %s",
 		number,
 		strings.TrimSpace(result.Status),
 		reason,
 		formatBanCheckTimestamp(result.BanTime, location),
 		formatBanCheckField(result.BanReason),
 		formatBanCheckTimestamp(result.AppealTime, location),
+		formatBanCheckField(result.Email),
+		formatBanCheckBool(result.Passkey),
+		formatBanCheckField(result.Device),
+		formatBanCheckField(result.OS),
 	)
 	if credit := strings.TrimSpace(result.Credit); credit != "" {
 		text += "\n> *API:* " + credit
@@ -222,6 +230,20 @@ func formatBanCheckField(raw json.RawMessage) string {
 		return value
 	}
 	return string(raw)
+}
+
+func formatBanCheckBool(raw json.RawMessage) string {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
+		return "—"
+	}
+	var value bool
+	if err := json.Unmarshal(raw, &value); err == nil {
+		if value {
+			return "Yes"
+		}
+		return "No"
+	}
+	return formatBanCheckField(raw)
 }
 
 func formatBanCheckTimestamp(raw json.RawMessage, location *time.Location) string {

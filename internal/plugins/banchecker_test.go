@@ -93,7 +93,7 @@ func TestFetchBanCheckSendsExpectedRequestAndFormatsResult(t *testing.T) {
 			r.Header.Get("X-API-Key") != "test-key" {
 			t.Errorf("unexpected request: %s %s headers=%v", r.Method, r.URL.String(), r.Header)
 		}
-		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Not banned","reason":"No ban on this number","ban_time":null,"ban_reason":null,"appeal_time":null,"credit":"BanCheck API"}`))
+		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Not banned","reason":"No ban on this number","ban_time":null,"ban_reason":null,"appeal_time":null,"email":null,"passkey":false,"device":null,"os":null,"credit":"BanCheck API"}`))
 	}))
 	defer server.Close()
 
@@ -105,7 +105,7 @@ func TestFetchBanCheckSendsExpectedRequestAndFormatsResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*Ban time:* —", "*API:* BanCheck API"} {
+	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*Ban time:* —", "*Email:* —", "*Passkey:* No", "*Device:* —", "*OS:* —", "*API:* BanCheck API"} {
 		if !strings.Contains(formatted, want) {
 			t.Errorf("formatted result missing %q: %s", want, formatted)
 		}
@@ -135,7 +135,7 @@ func TestBanCheckTimesUseKolkataTimezoneAnd12HourFormat(t *testing.T) {
 
 func TestStatsBanRepliesWithCardAndAPIResultCaption(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Not banned","reason":"No ban on this number","ban_time":null,"ban_reason":null,"appeal_time":null,"credit":"BanCheck API"}`))
+		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Not banned","reason":"No ban on this number","ban_time":null,"ban_reason":null,"appeal_time":null,"email":"user@example.com","passkey":true,"device":"Pixel 9","os":"Android 15","credit":"BanCheck API"}`))
 	}))
 	defer server.Close()
 
@@ -159,7 +159,7 @@ func TestStatsBanRepliesWithCardAndAPIResultCaption(t *testing.T) {
 	if got.Image.MIMEType != "image/jpeg" || got.Image.Width != 1200 || got.Image.Height != 384 {
 		t.Fatalf("unexpected image metadata: %+v", got.Image)
 	}
-	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*API:* BanCheck API"} {
+	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*Email:* user@example.com", "*Passkey:* Yes", "*Device:* Pixel 9", "*OS:* Android 15", "*API:* BanCheck API"} {
 		if !strings.Contains(got.Image.Caption, want) {
 			t.Errorf("caption missing %q: %s", want, got.Image.Caption)
 		}
