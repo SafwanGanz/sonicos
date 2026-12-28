@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 	"unicode"
@@ -22,9 +23,27 @@ import (
 const (
 	banCheckerAPIURL          = "https://whatsbancheck.vercel.app/v1/check"
 	maxBanCheckerResponseSize = 1 << 20
+	banMonitorPollInterval    = 5 * time.Minute
 )
 
 var banCheckerHTTPClient = &http.Client{Timeout: 8 * time.Second}
+
+type banMonitorWatcher struct {
+	chat       string
+	requester  string
+	senderName string
+	reply      command.ReplyFunc
+}
+
+type banMonitorEntry struct {
+	watchers map[string]banMonitorWatcher
+	cancel   context.CancelFunc
+}
+
+var banMonitors = struct {
+	sync.Mutex
+	entries map[string]*banMonitorEntry
+}{entries: make(map[string]*banMonitorEntry)}
 
 type banCheckResult struct {
 	Number     string          `json:"number"`
@@ -50,9 +69,16 @@ func init() {
 	})
 	command.Register(command.Command{
 		Name:        "statsban",
+		Aliases:     []string{"banstats"},
 		Category:    "Utilities",
 		Description: "Check a phone number's ban status and return a status card",
 		Handler:     banCheckNumber,
+	})
+	command.Register(command.Command{
+		Name:        "monitor",
+		Category:    "Utilities",
+		Description: "Monitor a banned phone number until it becomes active again",
+		Handler:     monitorBanNumber,
 	})
 }
 
@@ -100,19 +126,204 @@ func runBanCheck(ctx context.Context, number string, includeCard bool, reply com
 	if !includeCard {
 		return reply(ctx, command.Reply{Text: caption})
 	}
-	data, thumb, width, height, err := welcomecard.GenerateBanCheckCardJPEG(number, banCheckCardStatus(result.Status), banCheckCardTimestamp(result, time.Now()))
+	card, err := buildBanCheckCard(number, result, caption, nil, time.Now())
 	if err != nil {
 		slog.Warn("render ban-check status card failed", "error", err)
 		return reply(ctx, command.Reply{Text: fmt.Sprintf("%s\n\n⚠️ Card rendering failed: %v", caption, err)})
 	}
-	return reply(ctx, command.Reply{Image: &command.ImageReply{
+	return reply(ctx, command.Reply{Image: card})
+}
+
+func buildBanCheckCard(number string, result banCheckResult, caption string, mentions []string, fallback time.Time) (*command.ImageReply, error) {
+	data, thumb, width, height, err := welcomecard.GenerateBanCheckCardJPEG(number, banCheckCardStatus(result.Status), banCheckCardTimestamp(result, fallback))
+	if err != nil {
+		return nil, err
+	}
+	return &command.ImageReply{
 		Data:     data,
 		Thumb:    thumb,
 		MIMEType: "image/jpeg",
 		Width:    uint32(width),
 		Height:   uint32(height),
 		Caption:  caption,
-	}})
+		Mentions: mentions,
+	}, nil
+}
+
+func monitorBanNumber(ctx context.Context, msg command.Message, args []string, reply command.ReplyFunc) error {
+	prefix := botPrefix()
+	if len(args) == 0 {
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("Usage: `%smonitor <number>`", prefix)})
+	}
+	number, err := normalizeBanCheckNumber(strings.Join(args, " "))
+	if err != nil {
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("Invalid phone number. Include the country code, for example `%smonitor +919562123456`.", prefix)})
+	}
+	apiKey := strings.TrimSpace(os.Getenv("WHATSBANCHECK_API_KEY"))
+	if apiKey == "" {
+		return reply(ctx, command.Reply{Text: "Ban checker is not configured. Set `WHATSBANCHECK_API_KEY` to enable it."})
+	}
+	result, err := fetchBanCheck(ctx, banCheckerHTTPClient, banCheckerEndpoint(), apiKey, number)
+	if err != nil {
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("❌ Ban-check API request failed: %v", err)})
+	}
+	switch banCheckCardStatus(result.Status) {
+	case "ACTIVE":
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("✅ %s is already active; no monitor was started.", number)})
+	case "BANNED":
+	default:
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("❌ The API returned an unknown status (%s); no monitor was started.", strings.TrimSpace(result.Status))})
+	}
+
+	requester := strings.TrimSpace(msg.Sender)
+	if requester == "" {
+		requester = strings.TrimSpace(msg.SenderAlt)
+	}
+	watcher := banMonitorWatcher{
+		chat:       msg.Chat,
+		requester:  requester,
+		senderName: strings.TrimSpace(msg.SenderName),
+		reply:      reply,
+	}
+	added, started := addBanMonitor(number, watcher, apiKey, banCheckerEndpoint())
+	if !added {
+		return reply(ctx, command.Reply{Text: fmt.Sprintf("🔎 Already monitoring %s for this chat and requester.", number)})
+	}
+	if !started {
+		return reply(ctx, command.Reply{Text: fmt.Sprintf(
+			"🔎 Added you to the existing monitor for %s. I’ll mention you here when it is back.",
+			number,
+		)})
+	}
+	return reply(ctx, command.Reply{Text: fmt.Sprintf(
+		"🔎 Monitoring banned number %s every %s. I’ll post the active-status card here and mention you when it is back.",
+		number, banMonitorPollInterval,
+	)})
+}
+
+func addBanMonitor(number string, watcher banMonitorWatcher, apiKey, endpoint string) (added, started bool) {
+	watcherKey := watcher.chat + "\x00" + watcher.requester
+	banMonitors.Lock()
+	if current := banMonitors.entries[number]; current != nil {
+		if _, exists := current.watchers[watcherKey]; exists {
+			banMonitors.Unlock()
+			return false, false
+		}
+		current.watchers[watcherKey] = watcher
+		banMonitors.Unlock()
+		return true, false
+	}
+
+	monitorCtx, cancel := context.WithCancel(context.Background())
+	entry := &banMonitorEntry{
+		watchers: map[string]banMonitorWatcher{watcherKey: watcher},
+		cancel:   cancel,
+	}
+	banMonitors.entries[number] = entry
+	banMonitors.Unlock()
+
+	go func() {
+		defer func() {
+			banMonitors.Lock()
+			if banMonitors.entries[number] == entry {
+				delete(banMonitors.entries, number)
+			}
+			banMonitors.Unlock()
+			cancel()
+		}()
+		runBanMonitor(monitorCtx, number, banMonitorPollInterval, func(pollCtx context.Context) (banCheckResult, error) {
+			return fetchBanCheck(pollCtx, banCheckerHTTPClient, endpoint, apiKey, number)
+		}, func(result banCheckResult) {
+			banMonitors.Lock()
+			if banMonitors.entries[number] != entry {
+				banMonitors.Unlock()
+				return
+			}
+			delete(banMonitors.entries, number)
+			watchers := make([]banMonitorWatcher, 0, len(entry.watchers))
+			for _, watcher := range entry.watchers {
+				watchers = append(watchers, watcher)
+			}
+			banMonitors.Unlock()
+
+			for _, watcher := range watchers {
+				if err := sendBanMonitorCard(number, result, watcher); err != nil {
+					slog.Warn("send unbanned status card failed", "number", number, "chat", watcher.chat, "error", err)
+				}
+			}
+		})
+	}()
+	return true, true
+}
+
+func runBanMonitor(
+	ctx context.Context,
+	number string,
+	interval time.Duration,
+	fetch func(context.Context) (banCheckResult, error),
+	onActive func(banCheckResult),
+) {
+	if interval <= 0 || fetch == nil || onActive == nil {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pollCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			result, err := fetch(pollCtx)
+			cancel()
+			if err != nil {
+				slog.Warn("ban status monitor check failed", "number", number, "error", err)
+				continue
+			}
+			switch banCheckCardStatus(result.Status) {
+			case "ACTIVE":
+				onActive(result)
+				return
+			case "BANNED":
+				continue
+			default:
+				slog.Warn("ban status monitor received unknown status", "number", number, "status", result.Status)
+			}
+		}
+	}
+}
+
+func sendBanMonitorCard(number string, result banCheckResult, watcher banMonitorWatcher) error {
+	caption, err := formatBanCheckResult(result, number)
+	if err != nil {
+		return fmt.Errorf("format active status: %w", err)
+	}
+	requester := strings.TrimSpace(watcher.requester)
+	mentions := []string(nil)
+	requestLabel := watcher.senderName
+	if requester != "" {
+		if user := jidUser(requester); user != "" {
+			requestLabel = "@" + user
+		}
+		mentions = []string{requester}
+	}
+	if requestLabel == "" {
+		requestLabel = "the requester"
+	}
+	caption += "\n\n✅ This number is active again.\nRequested by " + requestLabel
+	cardResult := result
+	cardResult.BanTime = nil
+	card, err := buildBanCheckCard(number, cardResult, caption, mentions, time.Now())
+	if err != nil {
+		return fmt.Errorf("render active status card: %w", err)
+	}
+	sendCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := watcher.reply(sendCtx, command.Reply{Image: card}); err != nil {
+		return fmt.Errorf("send active status card: %w", err)
+	}
+	return nil
 }
 
 func banCheckCardStatus(status string) string {

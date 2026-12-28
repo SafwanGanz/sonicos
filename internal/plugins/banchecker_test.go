@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,6 +70,125 @@ func TestBanCheckCardTimestampUsesResultTime(t *testing.T) {
 	result.CheckedAt = nil
 	if got := banCheckCardTimestamp(result, fallback); !got.Equal(fallback) {
 		t.Fatalf("card timestamp = %s, want fallback %s", got, fallback)
+	}
+}
+
+func TestRunBanMonitorPollsUntilNumberIsActive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	active := make(chan banCheckResult, 1)
+
+	runBanMonitor(ctx, "+919562123456", time.Millisecond, func(context.Context) (banCheckResult, error) {
+		if calls.Add(1) == 1 {
+			return banCheckResult{Status: "Banned"}, nil
+		}
+		return banCheckResult{Number: "+919562123456", Status: "Not banned"}, nil
+	}, func(result banCheckResult) {
+		active <- result
+	})
+
+	select {
+	case result := <-active:
+		if banCheckCardStatus(result.Status) != "ACTIVE" {
+			t.Fatalf("monitor completed for unexpected status %q", result.Status)
+		}
+	case <-ctx.Done():
+		t.Fatal("monitor did not detect the active status")
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("monitor made %d checks, want 2", got)
+	}
+}
+
+func TestMonitorBanNumberStartsOnlyForBannedStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Banned"}`))
+	}))
+	defer server.Close()
+	t.Setenv("WHATSBANCHECK_API_KEY", "test-key")
+	t.Setenv("WHATSBANCHECK_API_URL", server.URL)
+	originalClient := banCheckerHTTPClient
+	banCheckerHTTPClient = server.Client()
+	defer func() { banCheckerHTTPClient = originalClient }()
+
+	number := "+919562123456"
+	var got command.Reply
+	err := monitorBanNumber(t.Context(), command.Message{
+		Chat: "test@g.us", Sender: "15551234567@s.whatsapp.net",
+	}, []string{number}, func(_ context.Context, reply command.Reply) error {
+		got = reply
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Text, "Monitoring banned number") {
+		t.Fatalf("unexpected monitor response: %q", got.Text)
+	}
+	banMonitors.Lock()
+	entry := banMonitors.entries[number]
+	if entry != nil {
+		delete(banMonitors.entries, number)
+		entry.cancel()
+	}
+	banMonitors.Unlock()
+	if entry == nil {
+		t.Fatal("expected a registered monitor")
+	}
+}
+
+func TestMonitorBanNumberDoesNotStartForActiveNumber(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"number":"+919562123456","status":"Not banned"}`))
+	}))
+	defer server.Close()
+	t.Setenv("WHATSBANCHECK_API_KEY", "test-key")
+	t.Setenv("WHATSBANCHECK_API_URL", server.URL)
+	originalClient := banCheckerHTTPClient
+	banCheckerHTTPClient = server.Client()
+	defer func() { banCheckerHTTPClient = originalClient }()
+
+	var got command.Reply
+	err := monitorBanNumber(t.Context(), command.Message{Chat: "test@g.us"}, []string{"+919562123456"},
+		func(_ context.Context, reply command.Reply) error {
+			got = reply
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Text, "already active") {
+		t.Fatalf("unexpected active-number response: %q", got.Text)
+	}
+	banMonitors.Lock()
+	defer banMonitors.Unlock()
+	if banMonitors.entries["+919562123456"] != nil {
+		t.Fatal("active number unexpectedly started a monitor")
+	}
+}
+
+func TestSendBanMonitorCardMentionsRequester(t *testing.T) {
+	var got command.Reply
+	watcher := banMonitorWatcher{
+		chat:      "test@g.us",
+		requester: "15551234567@s.whatsapp.net",
+		reply: func(_ context.Context, reply command.Reply) error {
+			got = reply
+			return nil
+		},
+	}
+	err := sendBanMonitorCard("+919562123456", banCheckResult{
+		Number: "+919562123456", Status: "Not banned",
+	}, watcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Image == nil || !strings.Contains(got.Image.Caption, "Requested by @15551234567") {
+		t.Fatalf("unexpected active-status card reply: %+v", got)
+	}
+	if len(got.Image.Mentions) != 1 || got.Image.Mentions[0] != watcher.requester {
+		t.Fatalf("card mentions = %v, want [%s]", got.Image.Mentions, watcher.requester)
 	}
 }
 
