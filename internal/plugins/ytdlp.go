@@ -744,6 +744,9 @@ func searchYouTube(ctx context.Context, query string, maxResults int) ([]ytdlpSe
 	if query == "" {
 		return nil, fmt.Errorf("empty search query")
 	}
+	if socialAPIConfigured() {
+		return searchYouTubeFromSocialAPI(ctx, query, maxResults)
+	}
 	release, err := acquireYTDLP(ctx)
 	if err != nil {
 		return nil, err
