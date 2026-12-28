@@ -2,6 +2,7 @@ package streaming
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"os"
 	"os/exec"
@@ -11,6 +12,30 @@ import (
 
 	"github.com/purpshell/meowcaller"
 )
+
+func TestCallRecorderWAVUsesCallEngineSampleRate(t *testing.T) {
+	rec, err := newCallRecorder("group@g.us")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(rec.path)
+
+	rec.Write(make([]float32, meowcaller.SampleRate/10))
+	path, _, _, ok := rec.Finish()
+	if !ok {
+		t.Fatal("expected recording with audio")
+	}
+	header, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := binary.LittleEndian.Uint32(header[24:28]); got != meowcaller.SampleRate {
+		t.Fatalf("WAV sample rate = %d, want %d", got, meowcaller.SampleRate)
+	}
+	if got := binary.LittleEndian.Uint32(header[40:44]); got != (meowcaller.SampleRate/10)*2 {
+		t.Fatalf("WAV data size = %d, want %d", got, (meowcaller.SampleRate/10)*2)
+	}
+}
 
 func TestActiveCallMatchesGroup(t *testing.T) {
 	tests := []struct {

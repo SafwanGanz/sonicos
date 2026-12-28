@@ -32,6 +32,7 @@ var (
 	player        *meowcaller.Player
 	aiCall        *shuttumaniAICall
 	aiConfig      AICallConfig
+	recHandler    func(filePath, groupJID string, duration time.Duration)
 )
 
 const busyMessage = "Sonicos is busy right now. Try again later when the bot is free."
@@ -62,6 +63,91 @@ func SetAICallConfig(cfg AICallConfig) {
 	mu.Lock()
 	aiConfig = cfg
 	mu.Unlock()
+}
+
+func SetCallRecordingHandler(fn func(filePath, groupJID string, duration time.Duration)) {
+	mu.Lock()
+	recHandler = fn
+	mu.Unlock()
+}
+
+func startCallRecording(call *meowcaller.Call, groupJID string) {
+	if call == nil {
+		return
+	}
+	rec, err := newCallRecorder(groupJID)
+	if err != nil {
+		slog.Warn("start call recording failed", "error", err)
+		return
+	}
+	call.Receive(meowcaller.SinkFunc(rec.Write))
+	call.OnEnd(func(_ string) {
+		path, gid, dur, ok := rec.Finish()
+		if !ok {
+			return
+		}
+		mu.Lock()
+		handler := recHandler
+		mu.Unlock()
+		if handler != nil {
+			go handler(path, gid, dur)
+		} else {
+			_ = os.Remove(path)
+		}
+	})
+}
+
+// JoinGroupCall joins an active group call without ringing and records it.
+func JoinGroupCall(ctx context.Context, groupJID types.JID, requester string) error {
+	mu.Lock()
+	if starting || (active != nil && active.State() != meowcaller.CallPhaseEnded) {
+		mu.Unlock()
+		return fmt.Errorf("a call is already active")
+	}
+	c := client
+	if c == nil {
+		mu.Unlock()
+		return fmt.Errorf("call engine not ready")
+	}
+	starting = true
+	mu.Unlock()
+
+	defer func() {
+		mu.Lock()
+		starting = false
+		mu.Unlock()
+	}()
+
+	call, err := c.GroupCallByID(ctx, groupJID.String())
+	if err != nil {
+		return fmt.Errorf("join group call: %w", err)
+	}
+
+	mu.Lock()
+	if active != nil && active.State() != meowcaller.CallPhaseEnded {
+		mu.Unlock()
+		_ = call.Hangup()
+		return fmt.Errorf("another call became active")
+	}
+	active = call
+	activeGroup = groupJID.ToNonAD().String()
+	controller = requester
+	mu.Unlock()
+
+	call.OnEnd(func(reason string) {
+		slog.Info("joined group call ended", "call_id", call.ID(), "reason", reason)
+		mu.Lock()
+		if active == call {
+			active = nil
+			activeGroup = ""
+			controller = ""
+			player = nil
+		}
+		mu.Unlock()
+	})
+	startCallRecording(call, groupJID.ToNonAD().String())
+	slog.Info("joined group call", "group", groupJID.String(), "call_id", call.ID())
+	return nil
 }
 
 // Client returns the configured engine, or nil if unset.
@@ -388,6 +474,7 @@ func handleIncoming(call *meowcaller.Call) {
 		return
 	}
 	slog.Info("group call accept sent", "call_id", call.ID(), "state", call.State())
+	startCallRecording(call, groupState.GroupJID.ToNonAD().String())
 
 	slog.Info("group call accepted; waiting for media connection", "call_id", call.ID(), "state", call.State())
 }

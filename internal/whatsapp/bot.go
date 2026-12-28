@@ -86,6 +86,15 @@ type Bot struct {
 	callReplies map[string]time.Time
 
 	welcomeService *welcome.Service
+
+	webOnce  sync.Once
+	webStore *webChatStore
+
+	onGroupCallNotice func(ctx context.Context, groupJID types.JID, from string)
+}
+
+func (b *Bot) SetGroupCallNoticeHandler(fn func(ctx context.Context, groupJID types.JID, from string)) {
+	b.onGroupCallNotice = fn
 }
 
 func (b *Bot) shouldSendCallReply(callerKey string) bool {
@@ -563,6 +572,9 @@ func (b *Bot) handleEvent(ctx context.Context) whatsmeow.EventHandler {
 				b.handlePlaceholderResend(ctx, evt)
 				return
 			}
+			if !isNonActionableProtocolEvent(evt) {
+				b.ObserveWebMessage(evt)
+			}
 			if reason, ignore := b.shouldIgnoreIncomingMessage(evt); ignore {
 				if reason != "ignored_event" {
 					b.rememberViewOnce(ctx, evt)
@@ -609,14 +621,25 @@ func (b *Bot) handleEvent(ctx context.Context) whatsmeow.EventHandler {
 				go b.handleIncomingCallOffer(ctx, evt)
 			}
 		case *events.CallOfferNotice:
-			if evt != nil && b.logger != nil {
-				b.logger.Info("📞 incoming group call",
-					"from", callLogFrom(evt.BasicCallMeta),
-					"to", callLogTo(b, evt.BasicCallMeta),
-					"call_id", evt.CallID,
-					"media", evt.Media,
-					"type", evt.Type,
-				)
+			if evt != nil {
+				if b.logger != nil {
+					b.logger.Info("📞 incoming group call",
+						"from", callLogFrom(evt.BasicCallMeta),
+						"to", callLogTo(b, evt.BasicCallMeta),
+						"call_id", evt.CallID,
+						"media", evt.Media,
+						"type", evt.Type,
+					)
+				}
+				if evt.Type == "group" && !evt.GroupJID.IsEmpty() && b.onGroupCallNotice != nil {
+					groupJID := evt.GroupJID.ToNonAD()
+					from := evt.From.ToNonAD().String()
+					go func() {
+						joinCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+						defer cancel()
+						b.onGroupCallNotice(joinCtx, groupJID, from)
+					}()
+				}
 			}
 		case *events.CallAccept:
 			if evt != nil && b.logger != nil {

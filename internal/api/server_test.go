@@ -51,6 +51,24 @@ func (s *stubBotClient) GetGroup(jid string) *whatsapp.GroupInfo {
 	return nil
 }
 func (s *stubBotClient) ListUsers() []whatsapp.GroupParticipantInfo { return nil }
+func (s *stubBotClient) WebChats(context.Context) []whatsapp.WebChat { return nil }
+func (s *stubBotClient) WebMessages(string) []whatsapp.WebMessage    { return nil }
+func (s *stubBotClient) MarkWebChatRead(context.Context, string)     {}
+func (s *stubBotClient) WebMedia(context.Context, string, string) ([]byte, string, string, error) {
+	return nil, "", "", nil
+}
+func (s *stubBotClient) OpenWebChat(context.Context, string) (whatsapp.WebChat, error) {
+	return whatsapp.WebChat{}, nil
+}
+func (s *stubBotClient) SimulateIncomingWebText(context.Context, string, string) (whatsapp.WebMessage, error) {
+	return whatsapp.WebMessage{}, nil
+}
+func (s *stubBotClient) SendWebText(context.Context, string, string, string, string, string) (whatsapp.WebMessage, error) {
+	return whatsapp.WebMessage{}, nil
+}
+func (s *stubBotClient) SendWebMedia(context.Context, string, string, string, string, string, []byte) (whatsapp.WebMessage, error) {
+	return whatsapp.WebMessage{}, nil
+}
 
 func newTestAPIServer(t *testing.T) (*Server, *moderation.SQLStore, string) {
 	t.Helper()

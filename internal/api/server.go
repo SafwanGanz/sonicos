@@ -53,6 +53,14 @@ type BotClient interface {
 	ListGroups() []whatsapp.GroupInfo
 	GetGroup(jid string) *whatsapp.GroupInfo
 	ListUsers() []whatsapp.GroupParticipantInfo
+	WebChats(ctx context.Context) []whatsapp.WebChat
+	WebMessages(chatJID string) []whatsapp.WebMessage
+	MarkWebChatRead(ctx context.Context, chatJID string)
+	WebMedia(ctx context.Context, chatJID, msgID string) ([]byte, string, string, error)
+	OpenWebChat(ctx context.Context, target string) (whatsapp.WebChat, error)
+	SimulateIncomingWebText(ctx context.Context, target, text string) (whatsapp.WebMessage, error)
+	SendWebText(ctx context.Context, chatJID, text, quotedID, quotedSender, quotedText string) (whatsapp.WebMessage, error)
+	SendWebMedia(ctx context.Context, chatJID, kind, caption, fileName, mimeType string, data []byte) (whatsapp.WebMessage, error)
 }
 
 type Server struct {
@@ -2250,7 +2258,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http:")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self'; connect-src 'self' https: http:")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -2334,6 +2342,13 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/api/wa/chats", s.corsAuth(s.handleWAChats))
+	mux.HandleFunc("/api/wa/chats/open", s.corsAuth(s.handleWAOpenChat))
+	mux.HandleFunc("/api/wa/chats/", s.corsAuth(s.handleWAChatRoute))
+	mux.HandleFunc("/api/wa/simulate/incoming", s.corsAuth(s.handleWASimulateIncoming))
+	mux.HandleFunc("/api/wa/send/text", s.corsAuth(s.handleWASendText))
+	mux.HandleFunc("/api/wa/send/media", s.corsAuth(s.handleWASendMedia))
+	mux.HandleFunc("/api/wa/media/", s.corsAuth(s.handleWAMedia))
 
 	mux.HandleFunc("/community", s.corsAuth(s.handleCommunity))
 	mux.HandleFunc("/automations", s.corsAuth(s.handleAutomations))
@@ -2377,6 +2392,27 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Write(static.ConsoleJS)
 	})
+	mux.HandleFunc("GET /wa.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(static.WaCSS)
+	})
+	mux.HandleFunc("GET /wa.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(static.WaJS)
+	})
+	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(static.ManifestJSON)
+	})
+	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(static.ServiceWorkerJS)
+	})
+	mux.Handle("GET /assets/", http.FileServer(http.FS(static.Assets)))
 	mux.HandleFunc("/", s.cors(s.handleIndex))
 
 	return mux

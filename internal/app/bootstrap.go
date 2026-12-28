@@ -22,6 +22,7 @@ import (
 	"github.com/SafwanGanz/Sonicos/internal/streaming"
 	"github.com/SafwanGanz/Sonicos/internal/whatsapp"
 	"github.com/polymorfa/hypermeow/store/sqlstore"
+	"github.com/polymorfa/hypermeow/types"
 )
 
 // App holds the fully-wired application dependencies.
@@ -125,6 +126,12 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	privacy.LoadFromStore(ctx, modStore)
 	streaming.SetClient(bot.CallClient())
 	streaming.SetCallUnmuter(bot.UnmuteCall)
+	streaming.SetCallRecordingHandler(bot.SendCallRecordingToOwners)
+	bot.SetGroupCallNoticeHandler(func(ctx context.Context, groupJID types.JID, from string) {
+		if !streaming.Active() {
+			_ = streaming.JoinGroupCall(ctx, groupJID, from)
+		}
+	})
 	streaming.SetAICallConfig(streaming.AICallConfig{
 		BaseURL:          cfg.ShuttumaniAPIBaseURL,
 		WSURL:            cfg.ShuttumaniWSURL,

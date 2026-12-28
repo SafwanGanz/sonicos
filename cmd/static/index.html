@@ -2,9 +2,16 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<title>Sonicos Console</title>
+<meta name="theme-color" content="#00a884">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="icon" href="/assets/icon-192.png">
+<link rel="stylesheet" href="/wa.css">
+<title>Sonicos WhatsApp Web</title>
 <script>
 try {
   if (localStorage.getItem('sonicos.theme') === 'light') document.documentElement.dataset.theme = 'light';
@@ -222,7 +229,180 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
       <button class="btn ghost sm" id="signout" type="button">Sign out</button>
     </div>
   </aside>
-  <section class="main"><div class="topbar"><span id="crumb"></span><div class="actions"><button type="button" id="theme" aria-label="Toggle light and dark theme">Theme</button><span id="preview-label" hidden>Local demo</span><a href="#connection" id="socket"></a><a href="#settings" id="avatar" aria-label="Account settings">S</a></div></div><div id="view" aria-live="polite"></div></section>
+  <section class="main"><div class="topbar"><span id="crumb"></span><div class="actions"><button type="button" id="open-wa-btn" onclick="window.sonicosWA&&window.sonicosWA.open()">WhatsApp Web</button><button type="button" id="theme" aria-label="Toggle light and dark theme">Theme</button><span id="preview-label" hidden>Local demo</span><a href="#connection" id="socket"></a><a href="#settings" id="avatar" aria-label="Account settings">S</a></div></div><div id="view" aria-live="polite"></div></section>
+</div>
+
+<div id="wa-shell" class="wa-shell" hidden>
+  <aside class="wa-sidebar">
+    <div class="wa-side-head">
+      <div class="wa-brand">
+        <div class="wa-brand-avatar">S</div>
+        <div>
+          <div class="wa-brand-title">Sonicos</div>
+          <div class="wa-brand-sub"><span class="wa-status-dot"></span>WhatsApp Web</div>
+        </div>
+      </div>
+      <div class="wa-head-actions">
+        <button id="wa-new-chat-btn" class="wa-icon-btn" type="button" title="New chat by number" aria-label="New chat by number">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+        </button>
+        <button id="wa-console-btn" class="wa-pill-btn" type="button">Console</button>
+        <button id="wa-theme-btn" class="wa-icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="wa-new-chat-bar" class="wa-new-chat-bar" hidden>
+      <div class="wa-search-box">
+        <input id="wa-new-chat-input" type="tel" placeholder="Enter phone (e.g. 919562123456) or JID" autocomplete="off">
+      </div>
+      <button id="wa-new-chat-go" class="wa-pill-btn" type="button">Open</button>
+    </div>
+    <div class="wa-search-bar">
+      <div class="wa-search-box">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="wa-search" type="search" placeholder="Search or start new chat" autocomplete="off">
+      </div>
+    </div>
+    <div id="wa-filters" class="wa-filters">
+      <button class="wa-filter-chip active" type="button" data-filter="all">All</button>
+      <button class="wa-filter-chip" type="button" data-filter="unread">Unread</button>
+      <button class="wa-filter-chip" type="button" data-filter="groups">Groups</button>
+      <button class="wa-filter-chip" type="button" data-filter="contacts">Contacts</button>
+    </div>
+    <div id="wa-chat-list" class="wa-chat-list"></div>
+  </aside>
+  <main id="wa-main" class="wa-main">
+    <div id="wa-empty" class="wa-empty">
+      <svg width="104" height="104" viewBox="0 0 90 90" fill="none"><circle cx="45" cy="45" r="42" stroke="#00a884" stroke-width="3" opacity="0.35"/><path d="M45 18c-14.9 0-27 11.7-27 26.2 0 5.1 1.5 9.9 4.1 14L18 72l14.3-3.9c3.9 2.1 8.2 3.3 12.7 3.3 14.9 0 27-11.7 27-26.2S59.9 18 45 18z" fill="#00a884" opacity="0.22"/><path d="M35.5 34.5c-.6-1.4-1.3-1.4-1.9-1.4h-1.6c-.6 0-1.5.2-2.2 1.1-.8.8-2.9 2.8-2.9 6.9s3 8 3.4 8.6c.4.5 5.8 9.2 14.3 12.5 7.1 2.8 8.5 2.2 10 2.1 1.5-.1 5-2 5.7-4 .7-1.9.7-3.6.5-4-.2-.3-.8-.5-1.6-.9-.8-.4-5-2.5-5.7-2.7-.8-.3-1.3-.4-1.9.4-.6.8-2.2 2.7-2.7 3.3-.5.5-1 .6-1.8.2-.8-.4-3.6-1.3-6.8-4.2-2.5-2.2-4.2-5-4.7-5.8-.5-.8-.1-1.3.4-1.7.4-.4.8-1 1.2-1.5.4-.5.6-.8.8-1.4.3-.6.1-1.1-.1-1.5-.2-.4-1.8-4.4-2.5-6.1z" fill="#00a884"/></svg>
+      <h2>Sonicos WhatsApp Web</h2>
+      <p>Send and receive real-time messages, photos, videos, stickers, voice notes, and PDFs directly from your browser or mobile PWA.</p>
+    </div>
+    <div id="wa-room-wrap" class="wa-room-wrap" hidden>
+      <div id="wa-room" class="wa-room">
+        <header class="wa-room-head">
+          <button id="wa-back-btn" class="wa-icon-btn wa-back-btn" type="button" aria-label="Back to chats">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+          </button>
+          <div id="wa-room-profile-hit" class="wa-room-profile-hit">
+            <div id="wa-room-avatar" class="wa-avatar">?</div>
+            <div class="wa-room-info">
+              <div id="wa-room-title" class="wa-room-title"></div>
+              <div id="wa-room-sub" class="wa-room-sub"></div>
+            </div>
+          </div>
+          <button id="wa-room-search-btn" class="wa-icon-btn" type="button" title="Search messages" aria-label="Search messages">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
+          <button id="wa-info-btn" class="wa-icon-btn" type="button" title="Chat info" aria-label="Chat info">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>
+          </button>
+        </header>
+        <div id="wa-room-search" class="wa-room-search" hidden>
+          <div class="wa-search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="wa-msg-search" type="search" placeholder="Search in this chat" autocomplete="off">
+          </div>
+          <button id="wa-room-search-close" class="wa-icon-btn" type="button" aria-label="Close search">✕</button>
+        </div>
+        <div id="wa-messages" class="wa-messages"></div>
+        <button id="wa-scroll-fab" class="wa-scroll-fab" type="button" hidden aria-label="Scroll to bottom">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div id="wa-reply-bar" class="wa-reply-bar" hidden>
+          <div class="wa-reply-bar-inner">
+            <div id="wa-reply-sender" class="wa-quote-sender"></div>
+            <div id="wa-reply-text" style="font-size:13px;color:var(--wa-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          </div>
+          <button id="wa-reply-cancel" class="wa-icon-btn" type="button" aria-label="Cancel reply">✕</button>
+        </div>
+        <div id="wa-sim-banner" class="wa-sim-banner" hidden>
+          <span>Local Receive Mode — message will appear from this user locally and will NEVER be sent to WhatsApp</span>
+          <button id="wa-sim-exit" type="button">Exit</button>
+        </div>
+        <div class="wa-composer">
+          <div id="wa-attach-menu" class="wa-attach-menu" hidden>
+            <button class="wa-attach-item" type="button" data-kind="document">
+              <span class="wa-attach-badge" style="background:#7f66ff"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm4 18H6V4h7v5h5z"/></svg></span>
+              Document / PDF
+            </button>
+            <button class="wa-attach-item" type="button" data-kind="image">
+              <span class="wa-attach-badge" style="background:#007bfc"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg></span>
+              Photos
+            </button>
+            <button class="wa-attach-item" type="button" data-kind="video">
+              <span class="wa-attach-badge" style="background:#ec407a"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg></span>
+              Videos
+            </button>
+            <button class="wa-attach-item" type="button" data-kind="sticker">
+              <span class="wa-attach-badge" style="background:#00a884"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.5 2h-13A3.5 3.5 0 0 0 2 5.5v13A3.5 3.5 0 0 0 5.5 22H14l8-8V5.5A3.5 3.5 0 0 0 18.5 2zM14 20v-4.5a1.5 1.5 0 0 1 1.5-1.5H20z"/></svg></span>
+              Sticker (WebP/PNG)
+            </button>
+            <button class="wa-attach-item" type="button" data-kind="audio">
+              <span class="wa-attach-badge" style="background:#fa6533"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3z"/></svg></span>
+              Audio
+            </button>
+          </div>
+          <div id="wa-emoji-pop" class="wa-emoji-pop" hidden></div>
+          <input id="wa-file-input" type="file" hidden>
+          <button id="wa-attach-btn" class="wa-icon-btn" type="button" aria-label="Attach">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+          </button>
+          <button id="wa-emoji-btn" class="wa-icon-btn" type="button" aria-label="Emoji">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z"/></svg>
+          </button>
+          <button id="wa-sim-btn" class="wa-icon-btn" type="button" title="Simulate incoming message (local only)" aria-label="Simulate incoming message">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20 5.41 18.59 4 7 15.59V9H5v10h10v-2H8.41z"/></svg>
+          </button>
+          <div id="wa-input-wrap" class="wa-input-wrap">
+            <textarea id="wa-input" class="wa-input" rows="1" placeholder="Type a message"></textarea>
+          </div>
+          <div id="wa-rec-bar" class="wa-rec-bar" hidden>
+            <div class="wa-rec-indicator">
+              <span class="wa-rec-dot"></span>
+              <span id="wa-rec-timer">0:00</span>
+            </div>
+            <button id="wa-rec-cancel" class="wa-icon-btn" type="button" style="color:var(--wa-danger)" aria-label="Cancel recording">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>
+            </button>
+          </div>
+          <button id="wa-send-btn" class="wa-send-btn" type="button" aria-label="Send or record voice">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15a.998.998 0 0 0-.98-.85c-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+          </button>
+        </div>
+        <div id="wa-media-preview" class="wa-media-preview" hidden>
+          <header class="wa-room-head">
+            <button id="wa-preview-close" class="wa-icon-btn" type="button" aria-label="Close preview">✕</button>
+            <div class="wa-room-info">
+              <div id="wa-preview-title" class="wa-room-title">Send media</div>
+              <div id="wa-preview-sub" class="wa-room-sub"></div>
+            </div>
+          </header>
+          <div id="wa-preview-stage" class="wa-media-preview-stage"></div>
+          <div class="wa-composer">
+            <div class="wa-input-wrap">
+              <input id="wa-preview-caption" class="wa-input" type="text" placeholder="Add a caption…">
+            </div>
+            <button id="wa-preview-send" class="wa-send-btn" type="button" aria-label="Send media">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside id="wa-info-drawer" class="wa-info-drawer" hidden>
+        <header class="wa-room-head">
+          <button id="wa-info-close" class="wa-icon-btn" type="button" aria-label="Close info">✕</button>
+          <div class="wa-room-title">Chat Info</div>
+        </header>
+        <div id="wa-info-body" class="wa-info-body"></div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div id="wa-lightbox" class="wa-lightbox" hidden>
+  <button id="wa-lightbox-close" class="wa-lightbox-close" type="button" aria-label="Close">✕</button>
+  <img id="wa-lightbox-img" src="" alt="Preview">
 </div>
 
 <dialog id="dlg"><form method="dialog" class="dlg-b">
@@ -523,6 +703,8 @@ function showApp(){
   $('#nav').innerHTML=NAV.map(([k,l],i)=>`${i===0?'<small>Workspace</small>':k==='logs'?'<small>System</small>':''}<a href="#${k}" data-k="${k}">${ico(k==='logs'?'logs':k)}<span>${l}</span></a>`).join('');
   $('#preview-label').hidden=!MOCK; $('#api-host').textContent=MOCK?'DEMO MODE · generated data':state.base.replace(/^https?:\/\//,'');
   startLive(); route();
+  window.sonicosShowConsole = () => { if (window.sonicosWA) window.sonicosWA.close(); route(); };
+  if (window.sonicosWA && (!location.hash || location.hash === '#wa')) { window.sonicosWA.open(); }
 }
 async function route(){
   if($('#app').hidden) return;
@@ -1232,6 +1414,7 @@ $('#off-retry').onclick=()=>{ refreshStatus().catch(()=>{}); };
 $('#off-url').onclick=()=>showSetup();
 </script>
 <script src="console.js"></script>
+<script src="/wa.js"></script>
 <script>boot();</script>
 
 </body>

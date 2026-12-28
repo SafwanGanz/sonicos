@@ -16,7 +16,7 @@ import (
 func init() {
 	command.Register(command.Command{
 		Name: "sc", Category: "Media & Stickers",
-		Description: "Owner only: stream replied audio into an active group call or end it from a DM: !sc <group JID> (reply to audio) | !sc end",
+		Description: "Owner/Sudo: stream audio, join a group call (!sc join <group JID>), or end (!sc end)",
 		Handler:     streamFromDM,
 	})
 	command.Register(command.Command{
@@ -70,6 +70,19 @@ func stopAICall(ctx context.Context, groupJID types.JID, reply command.ReplyFunc
 }
 
 func streamFromDM(ctx context.Context, msg command.Message, args []string, reply command.ReplyFunc) error {
+	if len(args) >= 2 && strings.EqualFold(strings.TrimSpace(args[0]), "join") {
+		if !owner.IsOwner(msg.Sender, msg.SenderAlt) && !owner.IsSudo(msg.Sender, msg.SenderAlt) {
+			return reply(ctx, command.Reply{Text: "Only the bot owner or sudo members can use !sc join."})
+		}
+		groupJID, err := types.ParseJID(strings.TrimSpace(args[1]))
+		if err != nil || groupJID.IsEmpty() || (groupJID.Server != "g.us" && groupJID.Server != "lid") {
+			return reply(ctx, command.Reply{Text: "Provide a valid group JID or LID, e.g. !sc join 120363...@g.us"})
+		}
+		if err := streaming.JoinGroupCall(ctx, groupJID, msg.Sender); err != nil {
+			return reply(ctx, command.Reply{Text: fmt.Sprintf("Couldn't join group call: %v", err)})
+		}
+		return reply(ctx, command.Reply{Text: "Joined the group call and started recording."})
+	}
 	if !owner.IsOwner(msg.Sender, msg.SenderAlt) {
 		return reply(ctx, command.Reply{Text: "Only the bot owner can use this command."})
 	}
