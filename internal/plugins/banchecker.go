@@ -48,6 +48,7 @@ var banMonitors = struct {
 type banCheckResult struct {
 	Number     string          `json:"number"`
 	Status     string          `json:"status"`
+	Reason     string          `json:"reason"`
 	BanTime    json.RawMessage `json:"ban_time"`
 	BanReason  json.RawMessage `json:"ban_reason"`
 	AppealTime json.RawMessage `json:"appeal_time"`
