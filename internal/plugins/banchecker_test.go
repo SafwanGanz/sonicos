@@ -225,10 +225,13 @@ func TestFetchBanCheckSendsExpectedRequestAndFormatsResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*Ban time:* —", "*Email:* —", "*Passkey:* No", "*Device:* —", "*OS:* —", "*API:* BanCheck API"} {
+	for _, want := range []string{"*Status:* Not banned", "*Ban time:* —", "*Ban reason:* —", "*Email:* —", "*Passkey:* No", "*Device:* —", "*OS:* —", "*API:* BanCheck API"} {
 		if !strings.Contains(formatted, want) {
 			t.Errorf("formatted result missing %q: %s", want, formatted)
 		}
+	}
+	if strings.Contains(formatted, "*Reason:*") {
+		t.Errorf("formatted result should omit the generic reason: %s", formatted)
 	}
 }
 
@@ -279,10 +282,13 @@ func TestStatsBanRepliesWithCardAndAPIResultCaption(t *testing.T) {
 	if got.Image.MIMEType != "image/jpeg" || got.Image.Width != 1200 || got.Image.Height != 384 {
 		t.Fatalf("unexpected image metadata: %+v", got.Image)
 	}
-	for _, want := range []string{"*Status:* Not banned", "*Reason:* No ban on this number", "*Email:* user@example.com", "*Passkey:* Yes", "*Device:* Pixel 9", "*OS:* Android 15", "*API:* BanCheck API"} {
+	for _, want := range []string{"*Status:* Not banned", "*Ban reason:* —", "*Email:* user@example.com", "*Passkey:* Yes", "*Device:* Pixel 9", "*OS:* Android 15", "*API:* BanCheck API"} {
 		if !strings.Contains(got.Image.Caption, want) {
 			t.Errorf("caption missing %q: %s", want, got.Image.Caption)
 		}
+	}
+	if strings.Contains(got.Image.Caption, "*Reason:*") {
+		t.Errorf("caption should omit the generic reason: %s", got.Image.Caption)
 	}
 }
 
