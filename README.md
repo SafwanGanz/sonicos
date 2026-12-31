@@ -282,3 +282,5 @@ Your linked WhatsApp session lives in the database (a `whatsmeow_*` table in Pos
 ## License
 
 See [LICENSE](LICENSE).
+
+
